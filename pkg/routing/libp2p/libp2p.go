@@ -567,8 +567,12 @@ func addrsEqual(a1, a2 []ma.Multiaddr) bool {
 	return false
 }
 
+// bootstrapPeers attempts to connect to the bootstrap peers provided by the
+// Bootstrapper. It ensures that the local host does not attempt to connect to
+// itself and adds missing protocols from the host listener. If no peers are
+// successfully connected, it returns an aggregated error of all connection
+// attempts.
 func bootstrapPeers(ctx context.Context, bs Bootstrapper, kdht *dht.IpfsDHT, protocols []ma.Multiaddr) error {
-	// Attempt to connect to bootstrap peers.
 	bootstrapCtx, bootstrapCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer bootstrapCancel()
 
@@ -577,6 +581,8 @@ func bootstrapPeers(ctx context.Context, bs Bootstrapper, kdht *dht.IpfsDHT, pro
 		return err
 	}
 	errs := []error{}
+	errCh := make(chan error, len(addrInfos))
+
 	self := *host.InfoFromHost(kdht.Host())
 	for _, addrInfo := range addrInfos {
 		// If ID is not empty and match it is self.
@@ -603,38 +609,70 @@ func bootstrapPeers(ctx context.Context, bs Bootstrapper, kdht *dht.IpfsDHT, pro
 			continue
 		}
 
-		if addrInfo.ID == "" {
-			priv, _, err := crypto.GenerateEd25519Key(nil)
+		go func(addrInfo peer.AddrInfo) {
+			errCh <- connectToPeer(ctx, kdht, addrInfo)
+		}(addrInfo)
+	}
+
+	var connected bool
+	for range len(addrInfos) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-errCh:
 			if err != nil {
-				return err
-			}
-			id, err := peer.IDFromPrivateKey(priv)
-			if err != nil {
-				return err
-			}
-			addrInfo.ID = id
-			err = kdht.Host().Connect(bootstrapCtx, addrInfo)
-			mismatchErr, ok := errors.AsType[sec.ErrPeerIDMismatch](err)
-			kdht.Host().Peerstore().ClearAddrs(addrInfo.ID)
-			kdht.Host().Peerstore().RemovePeer(addrInfo.ID)
-			if !ok {
 				errs = append(errs, err)
 				continue
 			}
-			addrInfo.ID = mismatchErr.Actual
 		}
-
-		err := kdht.Host().Connect(bootstrapCtx, addrInfo)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
+		connected = true
+		break
 	}
-	if len(errs) == len(addrInfos) {
+
+	if !connected {
 		return errors.Join(errs...)
 	}
 
-	// Refresh routing table.
+	if err := refreshRoutingTable(ctx, kdht); err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	return nil
+}
+
+// connectToPeer attempts to connect to a given peer using the provided DHT
+// and host. If the peer ID is missing, it generates a temporary one to get
+// the ID from the error returned by the connection attempt.
+func connectToPeer(ctx context.Context, kdht *dht.IpfsDHT, addrInfo peer.AddrInfo) error {
+	if addrInfo.ID == "" {
+		priv, _, err := crypto.GenerateEd25519Key(nil)
+		if err != nil {
+			return err
+		}
+		id, err := peer.IDFromPrivateKey(priv)
+		if err != nil {
+			return err
+		}
+		addrInfo.ID = id
+		err = kdht.Host().Connect(ctx, addrInfo)
+		mismatchErr, ok := errors.AsType[sec.ErrPeerIDMismatch](err)
+		kdht.Host().Peerstore().ClearAddrs(addrInfo.ID)
+		kdht.Host().Peerstore().RemovePeer(addrInfo.ID)
+		if !ok {
+			return err
+		}
+		addrInfo.ID = mismatchErr.Actual
+	}
+
+	err := kdht.Host().Connect(ctx, addrInfo)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// refreshRoutingTable refreshes the DHT's routing table and returns an error
+// if the routing table is empty or the refresh operation fails.
+func refreshRoutingTable(ctx context.Context, kdht *dht.IpfsDHT) error {
 	if kdht.RoutingTable().Size() == 0 {
 		return errors.New("routing table is empty after bootstrapping")
 	}
@@ -642,7 +680,7 @@ func bootstrapPeers(ctx context.Context, bs Bootstrapper, kdht *dht.IpfsDHT, pro
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case err = <-errCh:
+	case err := <-errCh:
 		if err != nil {
 			return err
 		}
