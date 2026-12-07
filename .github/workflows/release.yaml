@@ -62,12 +62,12 @@ jobs:
       - name: Publish Helm chart to GHCR
         id: helm
         run: |
-          HELM_VERSION=${{ github.event.release.tag_name }}
-          HELM_VERSION=${HELM_VERSION#v}
+          CHART_VERSION=${{ github.event.release.tag_name }}
+          CHART_VERSION=${CHART_VERSION#v}
           rm charts/spegel/artifacthub-repo.yml
           yq -i '.image.digest = "${{ steps.build.outputs.DIGEST }}"' charts/spegel/values.yaml
-          helm package --app-version ${{ github.event.release.tag_name }} --version ${HELM_VERSION} charts/spegel
-          helm push spegel-${HELM_VERSION}.tgz oci://ghcr.io/${{ github.repository_owner }}/helm-charts 2> .digest
+          helm package --app-version ${{ github.event.release.tag_name }} --version ${CHART_VERSION} charts/spegel
+          helm push spegel-${CHART_VERSION}.tgz oci://ghcr.io/${{ github.repository_owner }}/helm-charts > .digest 2> /dev/null
           DIGEST=$(cat .digest | awk -F "[, ]+" '/Digest/{print $NF}')
           echo "DIGEST=${DIGEST}" >> $GITHUB_OUTPUT
       - name: Sign the Helm chart with Cosign
