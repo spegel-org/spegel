@@ -85,6 +85,8 @@ linters:
           alias: runtimeapi
         - pkg: github.com/containerd/containerd/api/events
           alias: eventtypes
+        - pkg: github.com/containerd/containerd/api/services/introspection/v1
+          alias: introspectionv1
         - pkg: github.com/opencontainers/go-digest
           alias: digest
         - pkg: github.com/opencontainers/image-spec/specs-go/v1
