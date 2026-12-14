@@ -130,7 +130,7 @@ func probeIPs(ctx context.Context, client *http.Client, ips []net.IPAddr, port s
 			if err != nil {
 				return err
 			}
-			defer httpx.DrainAndClose(resp.Body)
+			defer resp.Body.Close()
 			err = httpx.CheckResponseStatus(resp, http.StatusOK)
 			if err != nil {
 				return err

@@ -272,7 +272,7 @@ func (r *Registry) mirrorHandler(ctx context.Context, dist oci.DistributionPath,
 				rw.WriteError(http.StatusNotFound, err)
 				return true
 			}
-			defer httpx.DrainAndClose(res.rc)
+			defer res.rc.Close()
 
 			if !rw.HeadersWritten() {
 				oci.WriteDescriptorToHeader(res.desc, rw.Header())
@@ -467,9 +467,9 @@ func (r *Registry) raceFetch(ctx context.Context, iterator *routing.Iterator, di
 
 				select {
 				case <-fetchCtx.Done():
-					err = httpx.DrainAndClose(res.rc)
+					err = res.rc.Close()
 					if err != nil {
-						log.Error(err, "could not drain and close")
+						log.Error(err, "could not close response body")
 					}
 				case resCh <- res:
 				}

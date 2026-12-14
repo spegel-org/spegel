@@ -489,7 +489,7 @@ func TestRegistryHandler(t *testing.T) {
 					handler.ServeHTTP(rw, req)
 
 					resp := rw.Result()
-					defer httpx.DrainAndClose(resp.Body)
+					defer resp.Body.Close()
 					b, err := io.ReadAll(resp.Body)
 					require.NoError(t, err)
 					require.EqualT(t, tt.expectedStatus, resp.StatusCode)

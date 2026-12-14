@@ -56,7 +56,8 @@ func getErrorMessage(resp *http.Response) (string, error) {
 	if !slices.Contains(contentTypes, resp.Header.Get(HeaderContentType)) {
 		return "", nil
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxReadBytes))
+	maxReadBytes := int64(512 * 1024)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxReadBytes))
 	if err != nil {
 		return "", err
 	}

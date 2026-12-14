@@ -194,7 +194,7 @@ func (c *Client) Pull(ctx context.Context, img Image, w ImageWriter, opts ...Pul
 			if err != nil {
 				return err
 			}
-			defer httpx.DrainAndClose(rc)
+			defer rc.Close()
 
 			switch dist.Kind {
 			case DistributionKindBlob:
@@ -326,16 +326,16 @@ func (c *Client) Fetch(ctx context.Context, dist DistributionPath, opts ...Fetch
 		}
 		statusErr := httpx.CheckResponseStatus(resp, http.StatusOK, http.StatusPartialContent)
 		if statusErr != nil {
-			httpx.DrainAndClose(resp.Body)
+			closeErr := resp.Body.Close()
 			if resp.StatusCode == http.StatusUnauthorized {
 				wwwAuth := resp.Header.Values(httpx.HeaderWWWAuthenticate)
 				err := c.auth.HandleChallenge(ctx, u.Host, dist.Repository, req.Header.Get(httpx.HeaderAuthorization), wwwAuth)
 				if err != nil {
-					return resilient.Unrecoverable(err)
+					return resilient.Unrecoverable(errors.Join(err, closeErr))
 				}
-				return statusErr
+				return errors.Join(statusErr, closeErr)
 			}
-			return resilient.Unrecoverable(statusErr)
+			return resilient.Unrecoverable(errors.Join(statusErr, closeErr))
 		}
 
 		// Handle optional headers for blobs.
@@ -351,8 +351,7 @@ func (c *Client) Fetch(ctx context.Context, dist DistributionPath, opts ...Fetch
 
 		desc, err = DescriptorFromHeader(header)
 		if err != nil {
-			httpx.DrainAndClose(resp.Body)
-			return resilient.Unrecoverable(err)
+			return resilient.Unrecoverable(errors.Join(err, resp.Body.Close()))
 		}
 		body = resp.Body
 		return nil
