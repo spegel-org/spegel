@@ -1,6 +1,6 @@
 module github.com/spegel-org/spegel
 
-go 1.26.6
+go 1.27
 
 toolchain go1.27.4
 
@@ -14,6 +14,7 @@ require (
 	github.com/containerd/platforms v1.0.0-rc.5
 	github.com/containerd/typeurl/v2 v2.3.0
 	github.com/go-logr/logr v1.4.4
+	github.com/go-openapi/testify/v2 v2.8.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/ipfs/go-cid v0.6.2
 	github.com/kvick-org/pkg/errgroup v0.0.0-20260714201549-203456789dd7
@@ -33,8 +34,6 @@ require (
 	google.golang.org/grpc v1.84.0
 	k8s.io/apimachinery v0.37.1
 )
-
-require github.com/pion/transport/v5 v5.0.0 // indirect
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -67,7 +66,6 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gammazero/deque v1.2.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
-	github.com/go-openapi/testify/v2 v2.8.0
 	github.com/gobwas/glob v0.2.3 // indirect
 	github.com/google/gopacket v1.1.19 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -142,6 +140,7 @@ require (
 	github.com/pion/stun/v3 v3.1.5 // indirect
 	github.com/pion/transport/v3 v3.0.7 // indirect
 	github.com/pion/transport/v4 v4.0.2 // indirect
+	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/pion/turn/v4 v4.0.2 // indirect
 	github.com/pion/webrtc/v4 v4.1.2 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
