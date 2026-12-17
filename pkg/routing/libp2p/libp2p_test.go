@@ -169,6 +169,56 @@ func TestP2PRouter(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestLocalProviderRecordHasAddresses(t *testing.T) {
+	t.Parallel()
+
+	router, err := NewRouter(t.Context(), ":0", NewStaticBootstrapper(nil))
+	require.NoError(t, err)
+
+	key := "local-provider-addresses"
+	err = router.Advertise(t.Context(), []string{key})
+	require.NoError(t, err)
+
+	c, err := createCid(key)
+	require.NoError(t, err)
+	providers, err := router.kdht.ProviderStore().GetProviders(t.Context(), c.Hash())
+	require.NoError(t, err)
+	require.Len(t, providers, 1)
+	require.EqualT(t, router.host.ID(), providers[0].ID)
+
+	localAddrs := router.host.Addrs()
+	require.NotEmpty(t, localAddrs)
+	require.ElementsMatch(t, localAddrs, providers[0].Addrs)
+}
+
+func TestPeerFromAddrInfoResolvesAndSkipsEmptyAddresses(t *testing.T) {
+	t.Parallel()
+
+	log := tlog.NewTestLogger(t)
+	router, err := NewRouter(t.Context(), ":0", NewStaticBootstrapper(nil))
+	require.NoError(t, err)
+	other, err := NewRouter(t.Context(), ":0", NewStaticBootstrapper(nil))
+	require.NoError(t, err)
+
+	otherAddrs := other.host.Addrs()
+	require.NotEmpty(t, otherAddrs)
+	router.host.Peerstore().AddAddrs(other.host.ID(), otherAddrs, time.Hour)
+
+	got, ok := router.peerFromAddrInfo(log, peer.AddrInfo{ID: other.host.ID()})
+	require.TrueT(t, ok)
+	require.EqualT(t, other.host.ID().String(), got.Host)
+	expectedAddrs, err := toIPAddrs(otherAddrs)
+	require.NoError(t, err)
+	require.ElementsMatch(t, expectedAddrs, got.Addresses)
+
+	router.host.Peerstore().ClearAddrs(other.host.ID())
+	_, ok = router.peerFromAddrInfo(log, peer.AddrInfo{ID: other.host.ID()})
+	require.FalseT(t, ok)
+
+	_, ok = router.peerFromAddrInfo(log, peer.AddrInfo{ID: router.host.ID()})
+	require.FalseT(t, ok)
+}
+
 func TestProvideTTL(t *testing.T) {
 	t.Parallel()
 
