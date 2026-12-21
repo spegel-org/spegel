@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	eventtypes "github.com/containerd/containerd/api/events"
+	introspectionv1 "github.com/containerd/containerd/api/services/introspection/v1"
 	"github.com/containerd/containerd/v2/core/events"
 	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/typeurl/v2"
@@ -47,6 +48,61 @@ func TestContainerd(t *testing.T) {
 	err = rc.Close()
 	require.NoError(t, err)
 	require.EqualT(t, dgst, digest.FromBytes(b))
+}
+
+func TestValidateCRIPlugin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		path        string
+		exports     map[string]string
+		expectedErr string
+	}{
+		{
+			name: "correct configuration",
+			path: "/etc/containerd/spegel.d",
+			exports: map[string]string{
+				"RegistryConfigPath":    "/etc/containerd/certs.d:/etc/containerd/spegel.d",
+				"DiscardUnpackedLayers": "false",
+			},
+		},
+		{
+			name: "incorrect registry config path",
+			path: "/etc/containerd/foobar.d",
+			exports: map[string]string{
+				"RegistryConfigPath":    "/etc/containerd/certs.d:/etc/containerd/spegel.d",
+				"DiscardUnpackedLayers": "false",
+			},
+			expectedErr: "registry config path /etc/containerd/foobar.d does not contain configured path /etc/containerd/foobar.d",
+		},
+		{
+			name: "discard unpacked layers enabled",
+			path: "/etc/containerd/spegel.d",
+			exports: map[string]string{
+				"RegistryConfigPath":    "/etc/containerd/certs.d:/etc/containerd/spegel.d",
+				"DiscardUnpackedLayers": "true",
+			},
+			expectedErr: "discard unpacked layers cannot be enabled",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			infoResp := introspectionv1.PluginInfoResponse{
+				Plugin: &introspectionv1.Plugin{
+					Exports: tt.exports,
+				},
+			}
+			err := validateCRIPlugin(&infoResp, tt.path)
+			if tt.expectedErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.expectedErr)
+			}
+		})
+	}
 }
 
 func TestDeduplicateImages(t *testing.T) {

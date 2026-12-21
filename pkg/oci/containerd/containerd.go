@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	eventtypes "github.com/containerd/containerd/api/events"
+	introspectionv1 "github.com/containerd/containerd/api/services/introspection/v1"
 	"github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/core/content"
 	"github.com/containerd/containerd/v2/core/events"
@@ -134,23 +135,31 @@ func (c *Containerd) Validate(ctx context.Context, registryConfigPath string) er
 
 	// Check for required mirror configuration if exported by Contianerd.
 	if version.AtLeast(utilversion.MustParse("2.4")) {
-		criInfo, err := c.client.IntrospectionService().PluginInfo(ctx, string(plugins.CRIServicePlugin), "images", nil)
+		criResp, err := c.client.IntrospectionService().PluginInfo(ctx, string(plugins.CRIServicePlugin), "images", nil)
 		if err != nil {
 			return err
 		}
-		registryConfigPath := criInfo.Plugin.Exports["RegistryConfigPath"]
-		if !slices.Contains(strings.Split(registryConfigPath, ":"), registryConfigPath) {
-			return fmt.Errorf("registry config path %s does not contain configured path %s", registryConfigPath, registryConfigPath)
-		}
-		discardUnpackedLayers, err := strconv.ParseBool(criInfo.Plugin.Exports["DiscardUnpackedLayers"])
+		err = validateCRIPlugin(criResp, registryConfigPath)
 		if err != nil {
 			return err
-		}
-		if discardUnpackedLayers {
-			return errors.New("discard unpacked layers cannot be enabled")
 		}
 	}
 
+	return nil
+}
+
+func validateCRIPlugin(criResp *introspectionv1.PluginInfoResponse, registryConfigPath string) error {
+	exportedPath := criResp.Plugin.Exports["RegistryConfigPath"]
+	if !slices.Contains(strings.Split(exportedPath, ":"), registryConfigPath) {
+		return fmt.Errorf("registry config path %s does not contain configured path %s", registryConfigPath, registryConfigPath)
+	}
+	discardUnpackedLayers, err := strconv.ParseBool(criResp.Plugin.Exports["DiscardUnpackedLayers"])
+	if err != nil {
+		return err
+	}
+	if discardUnpackedLayers {
+		return errors.New("discard unpacked layers cannot be enabled")
+	}
 	return nil
 }
 
