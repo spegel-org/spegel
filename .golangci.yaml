@@ -73,6 +73,10 @@ linters:
           alias: mh
         - pkg: github.com/ipfs/go-cid
           alias: cid
+        - pkg: github.com/ipfs/go-datastore
+          alias: ds
+        - pkg: github.com/ipfs/go-datastore/query
+          alias: dsq
         - pkg: github.com/libp2p/go-libp2p-kad-dht
           alias: dht
         - pkg: github.com/libp2p/go-libp2p/p2p/net/mock

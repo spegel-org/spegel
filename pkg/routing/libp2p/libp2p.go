@@ -165,6 +165,7 @@ func NewRouter(ctx context.Context, addr string, bs Bootstrapper, opts ...Router
 	dhtOpts := []dht.Option{
 		dht.Mode(dht.ModeServer),
 		dht.ProtocolPrefix("/spegel"),
+		dht.ProviderDatastore(newOrderedDatastore()),
 		dht.ProviderManagerOpts(
 			records.ProvideValidity(cfg.AdvertiseTTL+(2*cfg.MaxReprovideDelay)),
 			records.ProviderAddrTTL(1*time.Hour),
