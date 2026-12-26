@@ -6,11 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/containerd/containerd/v2/core/images"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/spegel-org/spegel/pkg/httpx"
 )
 
 func TestFingerprintMediaType(t *testing.T) {
@@ -67,14 +70,88 @@ func TestFingerprintMediaType(t *testing.T) {
 	_, err = FingerprintMediaType(strings.NewReader(" "))
 	require.ErrorIs(t, err, io.EOF)
 
-	_, err = FingerprintMediaType(strings.NewReader(" { } "))
-	require.EqualError(t, err, "could not determine media type")
+	// Read errors should not be mistaken for truncated content.
+	_, err = FingerprintMediaType(io.MultiReader(strings.NewReader("{\"schemaVersion\":2,"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+}
 
-	_, err = FingerprintMediaType(strings.NewReader("{ }"))
-	require.EqualError(t, err, "could not determine media type")
+func TestFingerprintMediaTypeBinary(t *testing.T) {
+	t.Parallel()
 
-	_, err = FingerprintMediaType(strings.NewReader("{\"unexpected\":\"value\"}"))
-	require.EqualError(t, err, "could not determine media type")
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "systemd unit file",
+			content: "[Unit]\nDescription=x\n",
+		},
+		{
+			name:    "json array",
+			content: "[1, 2, 3]",
+		},
+		{
+			name:    "quoted text",
+			content: "\"quoted\"\n",
+		},
+		{
+			name:    "unterminated quote",
+			content: "\"quoted",
+		},
+		{
+			name:    "number prefix",
+			content: "123 abc",
+		},
+		{
+			name:    "literal prefix",
+			content: "true story",
+		},
+		{
+			name:    "template",
+			content: "{{ .Values.name }}",
+		},
+		{
+			name:    "invalid object",
+			content: "{Unit}",
+		},
+		{
+			name:    "empty object with spaces",
+			content: "{ }",
+		},
+		{
+			name:    "empty object with surrounding spaces",
+			content: " { } ",
+		},
+		{
+			name:    "unknown object",
+			content: "{\"unexpected\":\"value\"}",
+		},
+		{
+			name:    "helm chart config",
+			content: "{\"name\":\"chart\",\"version\":\"0.1.0\",\"apiVersion\":\"v2\"}",
+		},
+		{
+			name:    "truncated object",
+			content: "{\"a\":",
+		},
+		{
+			name:    "number out of range",
+			content: "{\"a\":1e999}",
+		},
+		{
+			name:    "newline delimited json",
+			content: "{\"a\":1}\n{\"b\":2}\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mt, err := FingerprintMediaType(strings.NewReader(tt.content))
+			require.NoError(t, err)
+			require.EqualT(t, httpx.ContentTypeBinary, mt)
+		})
+	}
 }
 
 func TestIsManifestMediatype(t *testing.T) {
