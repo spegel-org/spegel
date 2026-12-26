@@ -1,6 +1,7 @@
 package oci
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,17 +25,32 @@ type ImageLister interface {
 }
 
 // FingerprintMediaType attempts to determine the media type based on the json structure.
+// Content that is not recognized, including content that is not valid JSON, is reported as binary.
+// An error is returned if the content is empty or cannot be read.
 func FingerprintMediaType(r io.Reader) (string, error) {
-	dec := json.NewDecoder(r)
-	tok, err := dec.Token()
-	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return "", err
+	}
+	if len(bytes.Trim(b, " \t\r\n")) == 0 {
+		return "", io.EOF
+	}
+	mt, err := fingerprintJSON(bytes.NewReader(b))
+	if err != nil {
+		// Content that cannot be parsed is binary.
 		return httpx.ContentTypeBinary, nil
 	}
+	return mt, nil
+}
+
+func fingerprintJSON(r io.Reader) (string, error) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
 	if err != nil {
 		return "", err
 	}
 	if tok != json.Delim('{') {
-		return "", errors.New("expected object start")
+		return httpx.ContentTypeBinary, nil
 	}
 
 	if !dec.More() {
@@ -130,7 +146,7 @@ func FingerprintMediaType(r io.Reader) (string, error) {
 	if configKeys == 3 {
 		return ocispec.MediaTypeImageConfig, nil
 	}
-	return "", errors.New("could not determine media type")
+	return httpx.ContentTypeBinary, nil
 }
 
 func IsManifestsMediatype(mt string) bool {
