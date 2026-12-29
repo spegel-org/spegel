@@ -48,7 +48,8 @@ import (
 )
 
 const (
-	lookupCacheTTL = 5 * time.Second
+	lookupCacheTTL  = 5 * time.Second
+	providerAddrTTL = time.Hour
 )
 
 type RouterConfig struct {
@@ -167,7 +168,7 @@ func NewRouter(ctx context.Context, addr string, bs Bootstrapper, opts ...Router
 		dht.ProtocolPrefix("/spegel"),
 		dht.ProviderManagerOpts(
 			records.ProvideValidity(cfg.AdvertiseTTL+(2*cfg.MaxReprovideDelay)),
-			records.ProviderAddrTTL(1*time.Hour),
+			records.ProviderAddrTTL(providerAddrTTL),
 		),
 		dht.RoutingTablePersistence(0),
 		dht.BootstrapOrder(dht.BootstrapFirst),
@@ -199,7 +200,7 @@ func NewRouter(ctx context.Context, addr string, bs Bootstrapper, opts ...Router
 		provider.WithOfflineDelay(0),
 		provider.WithConnectivityCheckOnlineInterval(30 * time.Second),
 		provider.WithAddLocalRecord(func(ctx context.Context, h mh.Multihash) error {
-			return kdht.ProviderStore().AddProvider(ctx, h, peer.AddrInfo{ID: host.ID()})
+			return addLocalRecord(ctx, host, kdht, h)
 		}),
 	}
 	prov, err := provider.New(providerOpts...)
@@ -322,20 +323,9 @@ func (r *Router) Lookup(ctx context.Context, key string, count int) (*routing.It
 			for addrInfo := range addrInfoCh {
 				lookupTimer.ObserveDuration()
 
-				// Skip self if found in provider store.
-				if addrInfo.ID == r.host.ID() {
+				peer, ok := r.peerFromAddrInfo(log, addrInfo)
+				if !ok {
 					continue
-				}
-
-				ipAddrs, err := toIPAddrs(addrInfo.Addrs)
-				if err != nil {
-					log.Error(err, "could not convert address")
-					continue
-				}
-				peer := routing.Peer{
-					Host:      addrInfo.ID.String(),
-					Addresses: ipAddrs,
-					Metadata:  r.peerMetadata,
 				}
 				iter.Add(peer)
 			}
@@ -347,6 +337,30 @@ func (r *Router) Lookup(ctx context.Context, key string, count int) (*routing.It
 	}
 	//nolint: errcheck // Impossible to be another type.
 	return res.(*routing.Iterator), nil
+}
+
+func (r *Router) peerFromAddrInfo(log logr.Logger, addrInfo peer.AddrInfo) (routing.Peer, bool) {
+	if addrInfo.ID == r.host.ID() {
+		return routing.Peer{}, false
+	}
+	addrs := addrInfo.Addrs
+	if len(addrs) == 0 {
+		addrs = r.host.Peerstore().Addrs(addrInfo.ID)
+	}
+	if len(addrs) == 0 {
+		log.Info("skipping peer with no addresses", "peer", addrInfo.ID.String())
+		return routing.Peer{}, false
+	}
+	ipAddrs, err := toIPAddrs(addrs)
+	if err != nil {
+		log.Error(err, "could not convert address")
+		return routing.Peer{}, false
+	}
+	return routing.Peer{
+		Host:      addrInfo.ID.String(),
+		Addresses: ipAddrs,
+		Metadata:  r.peerMetadata,
+	}, true
 }
 
 type LookupResult struct {
@@ -395,7 +409,7 @@ func (r *Router) Advertise(ctx context.Context, keys []string) error {
 			return err
 		}
 		h := c.Hash()
-		err = r.kdht.ProviderStore().AddProvider(ctx, h, peer.AddrInfo{ID: r.host.ID()})
+		err = addLocalRecord(ctx, r.host, r.kdht, h)
 		if err != nil {
 			return err
 		}
@@ -462,6 +476,12 @@ func (r *Router) LocalAddresses() ([]netip.Addr, error) {
 		return nil, err
 	}
 	return ipAddrs, nil
+}
+
+func addLocalRecord(ctx context.Context, h host.Host, kdht *dht.IpfsDHT, key mh.Multihash) error {
+	addrs := h.Addrs()
+	h.Peerstore().AddAddrs(h.ID(), addrs, providerAddrTTL)
+	return kdht.ProviderStore().AddProvider(ctx, key, peer.AddrInfo{ID: h.ID(), Addrs: addrs})
 }
 
 func toIPAddrs(addrs []ma.Multiaddr) ([]netip.Addr, error) {
