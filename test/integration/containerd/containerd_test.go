@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/containerd/containerd/v2/client"
 	ctrdclient "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/platforms"
@@ -39,9 +38,8 @@ import (
 
 var (
 	ctrdVersions = []string{
-		"2.4.2",
-		"2.3.7",
-		"2.2.10",
+		"2.4.4",
+		"2.3.9",
 	}
 	ctrdNamespace = "k8s.io"
 )
@@ -198,7 +196,7 @@ func TestContainerdPull(t *testing.T) {
 								return err
 							}
 							for _, importImg := range importImgs {
-								image := client.NewImageWithPlatform(ctrdClient, importImg, platforms.All)
+								image := ctrdclient.NewImageWithPlatform(ctrdClient, importImg, platforms.All)
 								err := image.Unpack(ctx, "")
 								if err != nil {
 									return err
